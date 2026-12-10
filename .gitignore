@@ -1,0 +1,6 @@
+/.vs/
+/bin/
+/obj/
+*.vcxproj.user
+ScottUnlock.ini
+winmm.dll
