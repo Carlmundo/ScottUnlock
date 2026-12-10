@@ -153,6 +153,33 @@ static void InstallSkipIntro() {
     }
 }
 
+static uintptr_t MrChauStateHook(uintptr_t) {
+    __try {
+        const uintptr_t networkPhase = Read<uintptr_t>(gameBase + 0x22f9548);
+        if (!networkPhase || Read<uint8_t>(networkPhase + 0xe0) == 0) {
+            // Select the existing Chau-spawn state instead of the eligibility/RNG
+            // state. The game still places the icon and handles the fight itself.
+            return gameBase + 0x11bd0b0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // Fall back to the original state if the network state cannot be read.
+    }
+    return gameBase + 0x11bcc00;
+}
+
+static void InstallMrChau() {
+    const unsigned char signature[] = {0x48, 0x8d, 0x05, 0xb9, 0xa7, 0x04, 0x01, 0xc3};
+    if (memcmp(reinterpret_cast<void*>(gameBase + 0x172440),
+               signature, sizeof(signature)) != 0) return;
+    auto slot = reinterpret_cast<void* volatile*>(gameBase + 0x1c1e090 + 22 * sizeof(void*));
+    DWORD protection;
+    if (!VirtualProtect(const_cast<void**>(slot), sizeof(void*), PAGE_READWRITE, &protection)) return;
+    InterlockedCompareExchangePointer(slot, reinterpret_cast<void*>(MrChauStateHook),
+        reinterpret_cast<void*>(gameBase + 0x172440));
+    DWORD ignored;
+    VirtualProtect(const_cast<void**>(slot), sizeof(void*), protection, &ignored);
+}
+
 static bool MatchesExecutable() {
     const auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(gameBase);
     const auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(gameBase + dos->e_lfanew);
@@ -173,6 +200,7 @@ static std::string_view TrimIniWhitespace(std::string_view text) {
 struct Settings {
     bool debug = false;
     bool skipIntro = false;
+    bool mrChau = false;
 };
 
 static Settings ReadSettings(std::istream& ini) {
@@ -192,6 +220,7 @@ static Settings ReadSettings(std::istream& ini) {
         const bool enabled = TrimIniWhitespace(entry.substr(equals + 1)) == "1";
         if (key == "Debug") settings.debug = enabled;
         else if (key == "SkipIntro") settings.skipIntro = enabled;
+        else if (key == "MrChau") settings.mrChau = enabled;
     }
     return settings;
 }
@@ -207,10 +236,11 @@ static Settings LoadSettings(HMODULE instance) {
 
 static DWORD WINAPI StartMod(void* module) {
     const auto settings = LoadSettings(static_cast<HMODULE>(module));
-    if (!settings.debug && !settings.skipIntro) return 0;
+    if (!settings.debug && !settings.skipIntro && !settings.mrChau) return 0;
     gameBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     if (!MatchesExecutable()) return 0;
     if (settings.skipIntro) InstallSkipIntro();
+    if (settings.mrChau) InstallMrChau();
     if (!settings.debug) return 0;
     const auto inputLibrary = LoadSystemLibrary(L"xinput1_4.dll");
     getControllerState = inputLibrary
