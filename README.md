@@ -10,7 +10,7 @@ Unlocks the debug menu with the following options:
 - ghost mode
 
 ## Install
-Download the release .zip and extract the files (`winmm.dll` and `ScottUnlock.ini`) into the game folder, beside `Scott.exe`.
+[Download the release .zip](https://github.com/Carlmundo/ScottUnlock/releases/latest/download/ScottUnlock.zip) and extract the files (`winmm.dll` and `ScottUnlock.ini`) into the game folder, beside `Scott.exe`.
 
 ## Use
 1. Start the game and load into a level.
