@@ -1,16 +1,17 @@
-# Unlock Debug Menu for Scott Pilgrim vs. The World: The Game – Complete Edition
+# ScottUnlock for Scott Pilgrim vs. The World: The Game – Complete Edition
 
 ## Features
-Unlocks the debug menu with the following options:
-- kill all spawn enemies
-- max HP
-- unlock skills
-- Level Up!
-- attribute modify (you can go far beyond the 100 limit)
-- ghost mode
+- Skip the intro screens
+- Unlock the debug menu with the following options:
+	- kill all spawn enemies
+	- max HP
+	- unlock skills
+	- Level Up!
+	- attribute modify (you can go far beyond the 100 limit)
+	- ghost mode
 
 ## Install
-[Download the release .zip](https://github.com/Carlmundo/ScottUnlock/releases/latest/download/ScottUnlock.zip) and extract the files (`winmm.dll` and `ScottUnlock.ini`) into the game folder, beside `Scott.exe`.
+[Download the latest .zip](https://github.com/Carlmundo/ScottUnlock/raw/refs/heads/main/ScottUnlock.zip) and extract the files (`winmm.dll` and `ScottUnlock.ini`) into the game folder, beside `Scott.exe`.
 
 ## Use
 1. Start the game and load into a level.
@@ -20,9 +21,10 @@ Unlocks the debug menu with the following options:
 
 The ini file contents are:
 ```ini
+SkipIntro = 1
 Debug = 1
 ```
-Set `Debug = 0` to turn off the debug menu.
+Change a setting to 0 to turn it off.
 
 ## Uninstall
 Delete `winmm.dll` and `ScottUnlock.ini` from the game folder.

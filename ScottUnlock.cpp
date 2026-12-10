@@ -26,6 +26,9 @@ static PhaseUpdateFn originalUpdate;
 static bool buttonHeld[XUSER_MAX_COUNT];
 static bool keyboardHeld;
 static bool disabled;
+using BootMenuUpdateFn = void (*)(uintptr_t);
+static BootMenuUpdateFn originalBootMenuUpdate;
+static bool skipIntroDisabled;
 using GetStateFn = DWORD (WINAPI*)(DWORD, XINPUT_STATE*);
 static GetStateFn getControllerState;
 
@@ -108,6 +111,48 @@ static uintptr_t PhaseUpdateHook(uintptr_t phase, uint32_t flags) {
     return result;
 }
 
+static void BootMenuUpdateHook(uintptr_t menu) {
+    if (!skipIntroDisabled) {
+        __try {
+            if ((Read<uint8_t>(menu + 0x38) & 1) != 0) {
+                const uintptr_t handle = Read<uintptr_t>(menu + 0x78);
+                const uintptr_t phase = handle ? Read<uintptr_t>(handle + 8) : 0;
+                if (phase) {
+                    using FindMovieFn = uintptr_t (*)(uintptr_t, const uint32_t*);
+                    const auto findMovie = reinterpret_cast<FindMovieFn>(gameBase + 0x123e7d0);
+                    const uintptr_t movie = findMovie(phase,
+                        reinterpret_cast<const uint32_t*>(phase + 0xa0));
+                    if (movie) {
+                        // FlashMenuBootup checks the movie's Finished flag, then
+                        // advances to TitleScreen when its remaining sequence is empty.
+                        *reinterpret_cast<uintptr_t*>(menu + 0x158) = 0;
+                        *reinterpret_cast<uint8_t*>(movie + 0x270) = 1;
+                    }
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            skipIntroDisabled = true;
+        }
+    }
+    originalBootMenuUpdate(menu);
+}
+
+static void InstallSkipIntro() {
+    const unsigned char signature[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x40, 0xf6, 0x41, 0x38, 0x01};
+    if (memcmp(reinterpret_cast<void*>(gameBase + 0x123bed0),
+               signature, sizeof(signature)) != 0) return;
+    auto slot = reinterpret_cast<void* volatile*>(gameBase + 0x1bfbf40 + 12 * sizeof(void*));
+    originalBootMenuUpdate = reinterpret_cast<BootMenuUpdateFn>(gameBase + 0x123bed0);
+    DWORD protection;
+    if (!VirtualProtect(const_cast<void**>(slot), sizeof(void*), PAGE_READWRITE, &protection)) return;
+    InterlockedCompareExchangePointer(slot, reinterpret_cast<void*>(BootMenuUpdateHook),
+        reinterpret_cast<void*>(originalBootMenuUpdate));
+    DWORD ignored;
+    if (!VirtualProtect(const_cast<void**>(slot), sizeof(void*), protection, &ignored)) {
+        skipIntroDisabled = true;
+    }
+}
+
 static bool MatchesExecutable() {
     const auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(gameBase);
     const auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(gameBase + dos->e_lfanew);
@@ -125,33 +170,48 @@ static std::string_view TrimIniWhitespace(std::string_view text) {
     return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
 }
 
-static bool DebugUnlockEnabled(HMODULE instance) {
-    wchar_t dllPath[MAX_PATH];
-    const DWORD length = GetModuleFileNameW(instance, dllPath, MAX_PATH);
-    if (!length || length >= MAX_PATH) return false;
-    const auto directory = std::filesystem::path(dllPath).parent_path();
-    std::ifstream ini(directory / L"ScottUnlock.ini");
+struct Settings {
+    bool debug = false;
+    bool skipIntro = false;
+};
+
+static Settings ReadSettings(std::istream& ini) {
+    Settings settings;
     if (ini.peek() == 0xEF) {
         char bom[3];
-        if (!ini.read(bom, sizeof(bom)) || std::memcmp(bom, "\xEF\xBB\xBF", 3) != 0) return false;
+        if (!ini.read(bom, sizeof(bom)) || std::memcmp(bom, "\xEF\xBB\xBF", 3) != 0) return settings;
     }
     std::string line;
     while (std::getline(ini, line)) {
         const auto entry = TrimIniWhitespace(line);
         if (entry.empty() || entry.front() == ';' || entry.front() == '#') continue;
-        if (entry.front() == '[') break; // Debug is a top-level setting.
+        if (entry.front() == '[') break; // Settings are top-level entries.
         const auto equals = entry.find('=');
-        if (equals != entry.npos && TrimIniWhitespace(entry.substr(0, equals)) == "Debug") {
-            return TrimIniWhitespace(entry.substr(equals + 1)) == "1";
-        }
+        if (equals == entry.npos) continue;
+        const auto key = TrimIniWhitespace(entry.substr(0, equals));
+        const bool enabled = TrimIniWhitespace(entry.substr(equals + 1)) == "1";
+        if (key == "Debug") settings.debug = enabled;
+        else if (key == "SkipIntro") settings.skipIntro = enabled;
     }
-    return false;
+    return settings;
+}
+
+static Settings LoadSettings(HMODULE instance) {
+    wchar_t dllPath[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(instance, dllPath, MAX_PATH);
+    if (!length || length >= MAX_PATH) return {};
+    const auto directory = std::filesystem::path(dllPath).parent_path();
+    std::ifstream ini(directory / L"ScottUnlock.ini");
+    return ReadSettings(ini);
 }
 
 static DWORD WINAPI StartMod(void* module) {
-    if (!DebugUnlockEnabled(static_cast<HMODULE>(module))) return 0;
+    const auto settings = LoadSettings(static_cast<HMODULE>(module));
+    if (!settings.debug && !settings.skipIntro) return 0;
     gameBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     if (!MatchesExecutable()) return 0;
+    if (settings.skipIntro) InstallSkipIntro();
+    if (!settings.debug) return 0;
     const auto inputLibrary = LoadSystemLibrary(L"xinput1_4.dll");
     getControllerState = inputLibrary
         ? reinterpret_cast<GetStateFn>(GetProcAddress(inputLibrary, "XInputGetState")) : nullptr;
