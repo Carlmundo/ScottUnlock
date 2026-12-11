@@ -61,6 +61,7 @@
   <ItemGroup>
     <ClCompile Include="ScottUnlock.cpp" />
     <ClInclude Include="winmm_exports.h" />
+    <ClInclude Include="Ultrawide.h" />
     <MASM Include="winmm.asm" />
     <None Include="winmm.def" />
     <None Include="README.md" />
